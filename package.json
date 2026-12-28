@@ -1,0 +1,20 @@
+{
+  "name": "blackSite-protocol",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "BLACKSITE PROTOCOL - a browser-based tactical 5v5 first-person shooter built with Three.js.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 3000"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "5.1.1",
+    "@fontsource/inter": "5.1.1",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "vite": "6.1.0"
+  }
+}

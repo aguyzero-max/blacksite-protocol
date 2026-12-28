@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#070b10" />
+    <meta name="description" content="BLACKSITE PROTOCOL — a browser-based tactical 5v5 first-person shooter with destructible walls, operators and gadgets." />
+    <title>BLACKSITE PROTOCOL — Tactical 5v5 FPS</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23090e14'/%3E%3Cpath d='M14 14h36v10H26v6h20v10H26v6h24v8H14z' fill='%23ffb454'/%3E%3C/svg%3E" />
+    <style>
+      html, body { margin: 0; height: 100%; background: #070b10; color: #e9f1f7; overflow: hidden; }
+      #boot { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+        background: radial-gradient(1200px 700px at 50% 40%, #13202d 0%, #070b10 70%); font-family: "Arial Narrow", Arial, sans-serif; }
+      #boot .b-mark { width: 54px; height: 54px; border: 2px solid #ffb454; transform: rotate(45deg); display: grid; place-items: center; }
+      #boot .b-mark span { transform: rotate(-45deg); font-weight: 800; font-size: 26px; color: #ffb454; }
+      #boot h1 { margin: 12px 0 0; letter-spacing: .18em; font-size: clamp(26px, 4vw, 46px); font-weight: 800; }
+      #boot p { margin: 0; color: #8ba0b2; letter-spacing: .16em; font-size: 12px; text-transform: uppercase; }
+      #boot .bar { width: min(360px, 70vw); height: 4px; background: rgba(255,255,255,.1); overflow: hidden; }
+      #boot .bar i { display: block; height: 100%; width: 4%; background: linear-gradient(90deg, #ffb454, #ff7a2a); transition: width .2s ease; }
+      #boot.hidden { display: none; }
+      #boot.gone { opacity: 0; pointer-events: none; transition: opacity .4s ease; }
+      #boot.error p { color: #ff8a7a; max-width: 80vw; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game-canvas" aria-label="Game view"></canvas>
+      <div id="ui-root"></div>
+    </div>
+    <div id="boot">
+      <div class="b-mark"><span>B</span></div>
+      <h1>BLACKSITE PROTOCOL</h1>
+      <p id="boot-status">INITIALIZING SYSTEMS</p>
+      <div class="bar"><i id="boot-bar"></i></div>
+    </div>
+    <noscript>This game needs JavaScript and WebGL. Enable JavaScript and reload the page.</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
