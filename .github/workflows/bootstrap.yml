@@ -15,7 +15,6 @@ concurrency:
 
 jobs:
   bootstrap:
-    if: github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Bootstrap BLACKSITE PROTOCOL')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,11 +28,12 @@ jobs:
           echo "84447e2dfe866cd40ed8204c50ccb2875824b7e8a186e36a3dd6480141ddd287  /tmp/source.tar.gz" | sha256sum -c -
           mkdir -p /tmp/src
           tar -xzf /tmp/source.tar.gz -C /tmp/src
+          # GITHUB_TOKEN cannot change files under .github/workflows; skip those here.
+          rm -rf /tmp/src/.github
       - name: Restore source into the repository
         run: |
           set -euo pipefail
           cp -a /tmp/src/. .
-          rm -f .github/workflows/bootstrap.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
