@@ -31,7 +31,9 @@ export const MODEL_FILES = [
   'q-guns50-sniperrifle-1',
   'q-guns50-bullpup-1',
   'q-guns50-pistol-1',
-  'k-building-barricade-doorway-a',
+  // 'k-building-barricade-doorway-a' ships in public/assets/models but is not
+  // preloaded: it points at an external "Textures/colormap.png" palette that is
+  // not part of the bundle, and the game builds its barricades procedurally.
 ];
 
 /**

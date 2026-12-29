@@ -171,7 +171,7 @@ The default build is self-contained: procedural guns, barricades, textures and a
 ### GLB weapon / prop models
 
 - Folder: `public/assets/models/`
-- The build already ships 9 CC0 models (Quaternius Guns50 guns and a Kenney barricade doorway, sourced via the [Shooter Asset Library](https://github.com/Touhid-HZ/shooter-asset-library), all CC0).
+- The build preloads 8 CC0 Quaternius Guns50 gun models (sourced via the [Shooter Asset Library](https://github.com/Touhid-HZ/shooter-asset-library), all CC0). A Kenney barricade doorway GLB is also included in the folder, but it is not preloaded because it references an external palette texture (`Textures/colormap.png`) that is not bundled; barricades are built procedurally.
 - Files are loaded by `loadModels()` in `src/game/assets.js` using `GLTFLoader`. Missing files are skipped with a console warning and the procedural fallback is used.
 - **Add a new file:**
   1. Put `mygun.glb` in `public/assets/models/`.
