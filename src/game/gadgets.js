@@ -1193,7 +1193,7 @@ export class GadgetManager {
   getMarkers(team) {
     const out = [];
     for (const e of this.entities) {
-      if (!e.alive || e.team !== team) continue;
+      if (!e.alive || (team && e.team !== team)) continue;
       out.push({ x: e.pos.x, y: e.pos.y, z: e.pos.z, kind: e.type, team: e.team });
     }
     for (const s of this.smokes) out.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z, kind: 'smoke', team: null });

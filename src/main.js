@@ -19,7 +19,7 @@ import { AudioEngine } from './game/audio.js';
 import { Player } from './game/player.js';
 import { Game } from './game/game.js';
 import { Hud } from './ui/hud.js';
-import { Menus, loadSettings, saveSettings } from './ui/menus.js';
+import { Menus, loadSettings, saveSettings, PAUSE_CONTROLS_WATCH } from './ui/menus.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game-canvas');
@@ -101,7 +101,7 @@ async function start() {
   }
 
   function onLockError() {
-    if (!active || game.phase === 'matchOver' || game.phase === 'menu') return;
+    if (!active || game.watchMode || game.phase === 'matchOver' || game.phase === 'menu') return;
     game.setPaused(true);
     if (pauseMode === 'ready') showPauseCard('READY TO DEPLOY', pauseHintRetry, 'DEPLOY', 'ready');
     else showPauseCard('PAUSED', pauseHintRetry, 'RESUME', 'paused');
@@ -112,7 +112,7 @@ async function start() {
     const was = locked;
     locked = nowLocked;
     if (nowLocked) {
-      if (!active) return;
+      if (!active || game.watchMode) return;
       if (menus.isModalOpen()) menus.closeModal();
       menus.hidePause();
       game.setPaused(false);
@@ -120,7 +120,7 @@ async function start() {
       audio.unlock();
     } else if (was) {
       // Released by the player (Esc) during a live round → pause.
-      if (active && game.phase !== 'matchOver' && game.phase !== 'menu' && !game.paused) {
+      if (active && !game.watchMode && game.phase !== 'matchOver' && game.phase !== 'menu' && !game.paused) {
         game.setPaused(true);
         showPauseCard('PAUSED', 'Mouse released. Resume to capture the cursor and continue the round.', 'RESUME', 'paused');
       }
@@ -129,12 +129,46 @@ async function start() {
   document.addEventListener('pointerlockerror', onLockError);
 
   // ------------------------------------------------------------------ deploy
+  function abandonToMenu() {
+    active = false;
+    if (isLocked()) document.exitPointerLock?.();
+    game.endMatchToMenu();
+    hud.hide();
+    menus.hidePause();
+    menus.hideMatchEnd();
+    menus.showScreen('menu');
+  }
+
+  // WATCH DEMO pause card (no pointer lock is used in watch mode).
+  function pauseWatch() {
+    if (!active || !game.watchMode || game.phase === 'matchOver') return;
+    game.setPaused(true);
+    menus.showPause('PAUSED', 'The demo is paused. Resume to keep watching, or end the demo to return to the main menu.', 'RESUME', 'paused', {
+      abandonLabel: 'END DEMO', controls: PAUSE_CONTROLS_WATCH,
+    });
+  }
+
+  function resumeWatch() {
+    if (!game.watchMode) return;
+    menus.hidePause();
+    game.setPaused(false);
+  }
+
   function deploy(cfg) {
     audio.unlock();
     menus.closeModal();
     menus.hideMatchEnd();
     menus.hidePause();
     hud.hide();
+    if (cfg.watch) {
+      // Bots-only demo: the match starts at once and the mouse stays free.
+      if (isLocked()) document.exitPointerLock?.();
+      game.startMatch({ watch: true, settings: cfg.settings });
+      hud.show();
+      menus.showScreen('none');
+      active = true;
+      return;
+    }
     game.startMatch(cfg);
     hud.show();
     menus.showScreen('none');
@@ -160,26 +194,28 @@ async function start() {
   // ------------------------------------------------------------------ menus
   const menus = new Menus({
     onDeploy: (cfg) => deploy(cfg),
+    onWatch: (cfg) => deploy({ watch: true, settings: cfg.settings }),
     onResume: () => {
       if (!active) return;
       if (menus.isModalOpen()) menus.closeModal();
+      if (game.watchMode) { resumeWatch(); return; }
       requestLock();
     },
-    onAbandon: () => {
-      active = false;
-      if (isLocked()) document.exitPointerLock?.();
-      game.endMatchToMenu();
-      hud.hide();
-      menus.hidePause();
-      menus.hideMatchEnd();
-      menus.showScreen('menu');
-    },
+    onAbandon: () => abandonToMenu(),
     onSettingsChanged: (s) => applySettings(s),
+  });
+  hud.onWatchExit = () => abandonToMenu();
+
+  // Watch mode: click the view for next camera, right-click for previous.
+  canvas.addEventListener('mousedown', (ev) => {
+    if (!active || !game.watchMode || game.paused || menus.isModalOpen() || menus.isPauseOpen() || menus.isMatchEndOpen()) return;
+    if (ev.button === 0) game.watchNext(1);
+    else if (ev.button === 2) game.watchNext(-1);
   });
 
   // Pause overlay background click = resume / capture mouse (menus DOM now exists).
   $('pause-overlay').addEventListener('click', (ev) => {
-    if (ev.target !== ev.currentTarget || menus.isModalOpen()) return;
+    if (ev.target !== ev.currentTarget || menus.isModalOpen() || game.watchMode) return;
     requestLock();
   });
 
@@ -200,7 +236,22 @@ async function start() {
       return;
     }
     if (ev.code === 'Escape') {
-      if (menus.isModalOpen()) { ev.preventDefault(); menus.closeModal(); }
+      if (menus.isModalOpen()) { ev.preventDefault(); menus.closeModal(); return; }
+      if (active && game.watchMode) {
+        ev.preventDefault();
+        if (menus.isPauseOpen()) resumeWatch(); else pauseWatch();
+      }
+      return;
+    }
+    if (active && game.watchMode) {
+      // Watch mode shortcuts: no pointer lock, mouse stays free for the HUD bar.
+      if (menus.isModalOpen() || menus.isPauseOpen() || menus.isMatchEndOpen() || ev.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (ev.code === 'Space' || ev.code === 'ArrowRight' || ev.code === 'KeyD') { ev.preventDefault(); game.watchNext(1); }
+      else if (ev.code === 'ArrowLeft' || ev.code === 'KeyA') { ev.preventDefault(); game.watchNext(-1); }
+      else if (ev.code === 'KeyB') { ev.preventDefault(); game.watchBot(1); }
+      else if (ev.code === 'KeyC') { ev.preventDefault(); game.watchCam(1); }
       return;
     }
     if (!settings.debug || !active || menus.isModalOpen()) return;
@@ -232,6 +283,9 @@ async function start() {
       for (const e of events) if (e.type === 'matchEnd') handleMatchEnd(e);
     }
 
+    // Age effects (tracers, sparks, smoke, debris, flashes, rings) and animate map indicators.
+    if (!game.paused) effects.update(dt, engine.camera);
+    world.update(dt, performance.now() / 1000);
     engine.updateLightPool(currentFocus());
     engine.render(dt);
 
@@ -244,6 +298,7 @@ async function start() {
 
   function currentFocus() {
     if (game.phase === 'menu' || game.phase === 'matchOver') return camera_focus();
+    if (game.watchMode) return camera_focus();
     const p = game.player.body.pos;
     return { x: p.x, y: p.y + 1.6, z: p.z };
   }

@@ -36,6 +36,8 @@ const RATING_LABELS = { health: 'HEALTH', speed: 'SPEED', armor: 'ARMOR' };
 const QUALITY_LABEL = { low: 'LOW', medium: 'MEDIUM', high: 'HIGH' };
 const DIFF_LABEL = { recruit: 'RECRUIT', veteran: 'VETERAN', elite: 'ELITE' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const PAUSE_CONTROLS_PLAY = 'WASD MOVE · SHIFT SPRINT · ALT WALK · CTRL CROUCH · SPACE JUMP · Q/E LEAN · RMB ADS · LMB FIRE · R RELOAD<br>1/2/3 + WHEEL WEAPONS · G/MMB GADGET · F INTERACT · V DRONE · TAB SCOREBOARD · F2/F3/F4 DEBUG';
+export const PAUSE_CONTROLS_WATCH = 'SPACE / CLICK — NEXT CAMERA · B — BOT POV · C — MAP CAMERA · ← → — PREV / NEXT<br>TAB — SCOREBOARD · ESC — PAUSE';
 
 export class Menus {
   constructor(handlers = {}) {
@@ -50,6 +52,7 @@ export class Menus {
     this.pauseMode = null;
     this.endOpen = false;
     this.lastDeploy = null;
+    this.abandonLabel = 'ABANDON MATCH';
 
     const root = document.createElement('div');
     root.id = 'menu-root';
@@ -75,8 +78,9 @@ export class Menus {
           <p class="brand-sub">Round-based breach &amp; defend · Five operators per side · One defuser</p>
           <nav class="menu-nav">
             <button type="button" class="btn btn-primary btn-big" data-action="play"><span class="btn-num">01</span><span>DEPLOY<small>Choose side, operator &amp; loadout</small></span></button>
-            <button type="button" class="btn" data-action="howto"><span class="btn-num">02</span><span>FIELD MANUAL<small>Controls, round rules &amp; gadgets</small></span></button>
-            <button type="button" class="btn" data-action="settings"><span class="btn-num">03</span><span>SETTINGS<small>Mouse, FOV, audio, quality &amp; debug</small></span></button>
+            <button type="button" class="btn" data-action="watch"><span class="btn-num">02</span><span>WATCH DEMO<small>Bots only · Bot POV &amp; map cameras</small></span></button>
+            <button type="button" class="btn" data-action="howto"><span class="btn-num">03</span><span>FIELD MANUAL<small>Controls, round rules &amp; gadgets</small></span></button>
+            <button type="button" class="btn" data-action="settings"><span class="btn-num">04</span><span>SETTINGS<small>Mouse, FOV, audio, quality &amp; debug</small></span></button>
           </nav>
           <div class="menu-foot">MERIDIAN ANNEX · SITES A + B · FIRST TO 4 ROUNDS<br>KEYBOARD + MOUSE · MOUSE CAPTURE (POINTER LOCK) REQUIRED IN MATCH</div>
         </div>
@@ -89,7 +93,7 @@ export class Menus {
             <li><b>DEFEND</b><span>Reinforce, electrify and barricade during prep. Run out the clock, defuse the charge, or eliminate the assault.</span></li>
             <li><b>ROUNDS</b><span>Prep 0:28 · Action 2:30 · Plant 3.5 s · Defuse 4.0 s · Detonation 0:40 · First to 4 rounds.</span></li>
           </ul>
-          <div class="brief-tags"><span>HARD / SOFT / GLASS WALLS</span><span>5v5 BOTS</span><span>3 FLOORS</span><span>2 SITES</span></div>
+          <div class="brief-tags"><span>HARD / SOFT / GLASS WALLS</span><span>5v5 BOTS</span><span>3 FLOORS</span><span>2 SITES</span><span>WATCH DEMO</span></div>
         </aside>
       </div>
     </div>
@@ -175,7 +179,7 @@ export class Menus {
           <button type="button" class="btn" data-action="pause-howto">FIELD MANUAL</button>
           <button type="button" class="btn btn-danger" id="pause-abandon" data-action="pause-abandon">ABANDON MATCH</button>
         </div>
-        <div class="pause-controls">WASD MOVE · SHIFT SPRINT · ALT WALK · CTRL CROUCH · SPACE JUMP · Q/E LEAN · RMB ADS · LMB FIRE · R RELOAD<br>1/2/3 + WHEEL WEAPONS · G/MMB GADGET · F INTERACT · V DRONE · TAB SCOREBOARD · F2/F3/F4 DEBUG</div>
+        <div class="pause-controls" id="pause-controls">WASD MOVE · SHIFT SPRINT · ALT WALK · CTRL CROUCH · SPACE JUMP · Q/E LEAN · RMB ADS · LMB FIRE · R RELOAD<br>1/2/3 + WHEEL WEAPONS · G/MMB GADGET · F INTERACT · V DRONE · TAB SCOREBOARD · F2/F3/F4 DEBUG</div>
       </div>
     </div>
 
@@ -249,6 +253,7 @@ export class Menus {
               <li><b>First to 4 rounds.</b> You keep the same side, operator and loadout for the whole match. The bomb site alternates at random each round.</li>
               <li><b>Breaching.</b> Soft walls, glass and barricades open to bullets, shotguns, breach packs and impact grenades. Reinforced panels (and hard walls) need Atlas's Hardline Charge or sustained explosives. Reinforced panels can be electrified by Surge to zap intruders and destroy charges.</li>
               <li><b>Intel.</b> Allies are always on the minimap. Enemies appear for a moment when a bot, Argus camera, drone or Wasp dart marks them.</li>
+              <li><b>Watch mode (demo).</b> Choose <b>WATCH DEMO</b> on the main menu to watch ten bots play with no player. <b>Space</b> or a click cycles all cameras, <b>B</b> cycles bot POVs, <b>C</b> cycles map cameras, <b>← →</b> steps back and forward, and the bar at the bottom of the screen has the same buttons. If the bot you watch dies, the view moves to the next living bot. <b>Tab</b> shows the scoreboard and <b>Esc</b> pauses or ends the demo. No mouse capture is needed.</li>
             </ol>
           </div>
         </div>
@@ -311,6 +316,13 @@ export class Menus {
   _action(action) {
     switch (action) {
       case 'play': this.showScreen('operators'); break;
+      case 'watch': {
+        const settings = { ...this.settings, difficulty: this.difficulty };
+        this.lastDeploy = { watch: true, settings };
+        this.hideMatchEnd();
+        this.handlers.onWatch?.({ settings });
+        break;
+      }
       case 'howto': this.openHowto(); break;
       case 'settings': this.openSettings(); break;
       case 'menu-back': this.showScreen('menu'); break;
@@ -492,16 +504,18 @@ export class Menus {
   _disarmAbandon() {
     clearTimeout(this._abandonTimer); this._abandonTimer = null;
     const btn = this.els['pause-abandon'];
-    if (btn) { btn.classList.remove('armed'); btn.textContent = 'ABANDON MATCH'; }
+    if (btn) { btn.classList.remove('armed'); btn.textContent = this.abandonLabel || 'ABANDON MATCH'; }
   }
 
-  showPause(title, sub, btnLabel = 'RESUME', mode = 'paused') {
+  showPause(title, sub, btnLabel = 'RESUME', mode = 'paused', opts = {}) {
+    this.abandonLabel = opts.abandonLabel || 'ABANDON MATCH';
     this._disarmAbandon();
     this.pauseMode = mode;
     this.els['pause-kicker'].textContent = mode === 'ready' ? 'MATCH READY · MERIDIAN ANNEX' : 'OPERATION PAUSED';
     this.els['pause-title'].textContent = title;
     this.els['pause-sub'].textContent = sub || '';
     this.els['pause-resume'].textContent = btnLabel;
+    this.els['pause-controls'].innerHTML = opts.controls || PAUSE_CONTROLS_PLAY;
     this.els['pause-abandon'].classList.toggle('hidden', mode === 'ready');
     this.els['pause-overlay'].classList.remove('hidden');
   }
@@ -554,15 +568,19 @@ export class Menus {
   // =============================================================== MATCH END
   showMatchEnd(result, scoreboard) {
     this.endOpen = true;
-    const won = !!result.playerWon;
+    const isWatch = !!result.watch;
+    const won = isWatch ? true : !!result.playerWon;
     const card = this.els['end-card'];
     card.classList.toggle('win', won); card.classList.toggle('lose', !won);
-    this.els['end-kicker'].textContent = `MATCH COMPLETE · ${MAP_INFO.name}`;
-    this.els['end-title'].textContent = won ? 'VICTORY' : 'DEFEAT';
+    this.els['end-kicker'].textContent = `${isWatch ? 'DEMO COMPLETE' : 'MATCH COMPLETE'} · ${MAP_INFO.name}`;
+    this.els['end-title'].textContent = isWatch ? (result.winner === 'attack' ? 'ATTACKERS WIN' : 'DEFENDERS WIN') : (won ? 'VICTORY' : 'DEFEAT');
     const w = result.wins || { attack: 0, defend: 0 };
     this.els['end-score'].textContent = `ATTACKERS ${w.attack} — ${w.defend} DEFENDERS`;
     const op = OPERATORS[this.selected[this.side]];
-    this.els['end-sub'].textContent = `${result.side === 'defend' ? 'DEFENDED' : 'ATTACKED'} AS ${op?.name || 'OPERATOR'} · ${result.rounds ?? ''}${result.rounds ? ' ROUNDS · ' : ''}${DIFF_LABEL[this.difficulty] || ''} BOTS`;
+    const roundsTxt = `${result.rounds ?? ''}${result.rounds ? ' ROUNDS · ' : ''}${DIFF_LABEL[this.difficulty] || ''} BOTS`;
+    this.els['end-sub'].textContent = isWatch ? `BOTS ONLY · ${roundsTxt}` : `${result.side === 'defend' ? 'DEFENDED' : 'ATTACKED'} AS ${op?.name || 'OPERATOR'} · ${roundsTxt}`;
+    const rematchBtn = this.root.querySelector('[data-action="rematch"]');
+    if (rematchBtn) rematchBtn.textContent = isWatch ? 'WATCH AGAIN' : 'REMATCH';
     const table = (team, title, cls) => {
       const rows = (scoreboard?.[team] || []).map((p) => `<tr class="${p.isPlayer ? 'me' : ''} ${p.alive ? '' : 'dead'}">
         <td><b>${esc(p.opName)}</b><small>${esc(p.name)}${p.isPlayer ? ' · YOU' : ''}</small></td>

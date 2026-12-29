@@ -98,6 +98,24 @@ export class Hud {
         <div class="death-hint">LMB / SPACE — NEXT CAMERA</div>
       </div>
 
+      <div id="watch-ui" class="watch-ui hidden">
+        <div class="watch-head">
+          <span class="watch-badge">WATCH MODE</span>
+          <span id="watch-kind">MAP CAMERA</span>
+          <b id="watch-title">ANNEX ORBIT</b>
+          <span id="watch-count">1 / 6</span>
+        </div>
+        <div id="watch-sub"></div>
+        <div class="watch-btns">
+          <button type="button" data-watch="prev">◀ PREV</button>
+          <button type="button" data-watch="pov">BOT POV</button>
+          <button type="button" data-watch="cam">MAP CAM</button>
+          <button type="button" data-watch="next">NEXT ▶</button>
+          <button type="button" data-watch="exit" class="danger">END DEMO</button>
+        </div>
+        <div class="watch-help">SPACE OR CLICK — NEXT CAMERA · B — BOT POV · C — MAP CAMERA · ← → — PREV / NEXT · TAB — SCOREBOARD · ESC — PAUSE</div>
+      </div>
+
       <div id="scoreboard" class="scoreboard hidden"><div class="sb-title">TACTICAL OVERVIEW</div><div class="sb-cols" id="sb-cols"></div></div>
       <div id="toasts" class="toasts"></div>
     `;
@@ -116,12 +134,26 @@ export class Hud {
       else if (act === 'cam') game.toggleFreeCam();
       else if (act === 'bot') game.debugSpawnBot();
     });
+
+    // Watch mode camera bar (buttons blur after a click so SPACE stays a shortcut).
+    root.querySelector('#watch-ui').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-watch]'); if (!b) return;
+      const act = b.dataset.watch;
+      b.blur();
+      if (act === 'exit') this.onWatchExit?.();
+      else if (act === 'prev') game.watchNext(-1);
+      else if (act === 'next') game.watchNext(1);
+      else if (act === 'pov') game.watchBot(1);
+      else if (act === 'cam') game.watchCam(1);
+    });
   }
 
   // ------------------------------------------------------------- visibility
   show() { this.visible = true; this.root.classList.remove('hidden'); }
   hide() {
     this.visible = false; this.root.classList.add('hidden');
+    this.root.classList.remove('watch');
+    this.els['watch-ui']?.classList.add('hidden');
     this.setScoreboard(false); this._hideBanner();
     if (this.els['death-panel']) this.els['death-panel'].classList.add('hidden');
     this.deathBy = ''; this._feedSig = ''; this._chipsSig = ''; this._winsSig = '';
@@ -148,8 +180,9 @@ export class Hud {
           this.deathBy = '';
           this._showBanner({
             kicker: `ROUND ${e.round} · ${fmtTime(e.timer)}`,
-            title: e.playerTeam === 'attack' ? 'PREPARATION PHASE' : 'FORTIFY THE SITES',
-            sub: e.playerTeam === 'attack' ? `STAGE OUTSIDE · TARGET SITE ${e.attackSite} — ${e.siteName}` : 'REINFORCE WALLS · BARRICADE DOORS · HOLD SITES A + B',
+            title: e.watch || e.playerTeam === 'attack' ? 'PREPARATION PHASE' : 'FORTIFY THE SITES',
+            sub: e.watch ? `BOTS ONLY · ATTACKERS STAGE OUTSIDE · TARGET SITE ${e.attackSite} — ${e.siteName}`
+              : (e.playerTeam === 'attack' ? `STAGE OUTSIDE · TARGET SITE ${e.attackSite} — ${e.siteName}` : 'REINFORCE WALLS · BARRICADE DOORS · HOLD SITES A + B'),
             cls: 'info', duration: 3300,
           });
           break;
@@ -157,7 +190,8 @@ export class Hud {
           this._showBanner({
             kicker: `ROUND ${this.state?.round ?? ''} · ACTION`,
             title: 'ACTION PHASE',
-            sub: e.playerTeam === 'attack' ? `BREACH SITE ${e.attackSite} — PLANT THE DEFUSER OR ELIMINATE THE DEFENSE` : 'DEFEND SITES A + B — RUN OUT THE CLOCK',
+            sub: e.watch ? `ATTACKERS PUSH SITE ${e.attackSite} — PLANT THE DEFUSER OR ELIMINATE THE DEFENSE`
+              : (e.playerTeam === 'attack' ? `BREACH SITE ${e.attackSite} — PLANT THE DEFUSER OR ELIMINATE THE DEFENSE` : 'DEFEND SITES A + B — RUN OUT THE CLOCK'),
             cls: 'info', duration: 2500,
           });
           break;
@@ -171,9 +205,9 @@ export class Hud {
           const w = e.wins || { attack: 0, defend: 0 };
           this._showBanner({
             kicker: `ROUND ${e.round} · ${REASON_TEXT[e.reason] || String(e.reason).toUpperCase()}`,
-            title: e.playerWon ? 'ROUND WON' : 'ROUND LOST',
+            title: e.watch ? (e.winner === 'attack' ? 'ATTACKERS WIN' : 'DEFENDERS WIN') : (e.playerWon ? 'ROUND WON' : 'ROUND LOST'),
             sub: e.matchOver ? `MATCH POINT · ${w.attack} — ${w.defend}` : `ATTACKERS ${w.attack} — ${w.defend} DEFENDERS`,
-            cls: e.playerWon ? 'win' : 'lose', duration: 4700,
+            cls: e.watch ? (e.winner === 'attack' ? 'win' : 'info') : (e.playerWon ? 'win' : 'lose'), duration: 4700,
           });
           this.setScoreboard(false);
           this.els['death-panel'].classList.add('hidden');
@@ -182,8 +216,8 @@ export class Hud {
         case 'playerDied': this.deathBy = `${e.by || 'UNKNOWN'} · ${e.weapon || ''}`.trim(); break;
         case 'playerHurt': this._hurtPulse = 1; break;
         case 'stim': if (e.healed > 0) this._toast(`STIM +${Math.round(e.healed)} HP`, 'heal'); break;
-        case 'defuserDropped': if (this.state) this._toast(this.state.playerTeam === 'attack' ? 'DEFUSER DROPPED — RECOVER IT' : 'DEFUSER DROPPED — FIND IT', 'warn'); break;
-        case 'pickup': if (this.state && e.team === this.state.playerTeam) this._toast(`${e.by} HAS THE DEFUSER`, 'info'); break;
+        case 'defuserDropped': if (this.state) this._toast(this.state.watch ? 'DEFUSER DROPPED' : (this.state.playerTeam === 'attack' ? 'DEFUSER DROPPED — RECOVER IT' : 'DEFUSER DROPPED — FIND IT'), 'warn'); break;
+        case 'pickup': if (this.state && (this.state.watch || e.team === this.state.playerTeam)) this._toast(`${e.by} HAS THE DEFUSER`, 'info'); break;
         default: break;
       }
     }
@@ -228,6 +262,17 @@ export class Hud {
     e['fx-blind'].style.opacity = String(clamp((fx.blind || 0) * 0.55, 0, 0.85));
     this.root.classList.toggle('drone', !!state.drone);
     this.root.classList.toggle('team-def', state.team === 'defend');
+    this.root.classList.toggle('watch', !!state.watch);
+
+    // Watch mode camera bar.
+    e['watch-ui'].classList.toggle('hidden', !state.watch);
+    if (state.watch) {
+      const wi = state.watch;
+      e['watch-kind'].textContent = wi.kindLabel;
+      e['watch-title'].textContent = wi.title;
+      e['watch-sub'].textContent = wi.sub || '';
+      e['watch-count'].textContent = `${wi.index + 1} / ${wi.total}`;
+    }
 
     // Top score / timer.
     const wins = state.wins || { attack: 0, defend: 0 };
@@ -250,8 +295,9 @@ export class Hud {
     const showDefBar = state.phase === 'planted' && du.state === 'planted';
     e['defuser-banner'].classList.toggle('hidden', !showDefBar);
     if (showDefBar) e['defuser-banner-text'].textContent = `DEFUSER PLANTED · SITE ${du.site} · ${fmtTime(state.timer)}`;
-    const mmFloor = clamp(Math.round(state.minimap.self.y / 3.6), 0, 2);
-    e['mm-floor'].textContent = `LVL ${mmFloor} · ${['GROUND', 'LEVEL 1', 'LEVEL 2'][mmFloor]}`;
+    const aerial = !!(state.watch && state.watch.kind === 'cam' && state.watch.cam?.kind === 'orbit');
+    const mmFloor = aerial ? -1 : clamp(Math.round(state.minimap.self.y / 3.6), 0, 2);
+    e['mm-floor'].textContent = aerial ? 'AERIAL VIEW' : `LVL ${mmFloor} · ${['GROUND', 'LEVEL 1', 'LEVEL 2'][mmFloor]}`;
 
     // Kill feed (rebuilt only when the set changes).
     const feed = state.killFeed || [];
@@ -268,7 +314,7 @@ export class Hud {
     }
 
     // Crosshair.
-    const browsing = state.spectating || !state.alive || state.drone || state.freeCam || state.phase === 'roundOver' || state.phase === 'matchOver';
+    const browsing = state.watch || state.spectating || !state.alive || state.drone || state.freeCam || state.phase === 'roundOver' || state.phase === 'matchOver';
     const scoped = state.weapon && state.weapon.id === 'sr7' && state.adsT > 0.82;
     e['crosshair'].classList.toggle('off', !!browsing || scoped);
     if (!browsing && !scoped) {
@@ -351,7 +397,7 @@ export class Hud {
     }
 
     // Death / spectate panel.
-    const showDeath = !state.alive && !state.drone && ['prep', 'action', 'planted', 'roundOver'].includes(state.phase) && state.phase !== 'roundOver';
+    const showDeath = !state.watch && !state.alive && !state.drone && ['prep', 'action', 'planted', 'roundOver'].includes(state.phase) && state.phase !== 'roundOver';
     e['death-panel'].classList.toggle('hidden', !showDeath);
     if (showDeath) {
       e['death-by'].textContent = this.deathBy ? `KILLED BY ${this.deathBy}` : 'KILLED IN ACTION';
@@ -371,7 +417,7 @@ export class Hud {
 
     // Canvases.
     this._drawMinimap(state, mmFloor);
-    this._drawCompass(this.game.player.lookYaw || 0);
+    this._drawCompass((this.game.getViewYaw ? this.game.getViewYaw() : this.game.player.lookYaw) || 0);
   }
 
   _refreshScoreboard(force) {
@@ -509,25 +555,39 @@ export class Hud {
       c.globalAlpha = 1;
     }
 
-    // Agents.
-    for (const a of state.minimap.agents) {
-      if (!a.ally) continue;
-      if (a.isPlayer) continue;
-      const x = mx(a.x), z = mz(a.z);
-      c.globalAlpha = Math.abs(a.y - self.y) > 1.9 ? 0.35 : 1;
-      c.fillStyle = '#7fe0ff'; c.strokeStyle = 'rgba(4, 10, 15, 0.9)'; c.lineWidth = 1;
-      c.beginPath(); c.arc(x, z, 3, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.globalAlpha = 1;
+    // Agents. Watch mode shows every living bot in team colours (amber = attack, cyan = defend).
+    const watchAll = !!state.watch;
+    if (watchAll) {
+      for (const a of state.minimap.agents) {
+        const x = mx(a.x), z = mz(a.z), atk = a.team === 'attack';
+        c.globalAlpha = Math.abs(a.y - self.y) > 1.9 ? 0.4 : 1;
+        c.fillStyle = atk ? '#ffb454' : '#58d6ff'; c.strokeStyle = 'rgba(4, 10, 15, 0.9)'; c.lineWidth = 1;
+        c.beginPath();
+        if (atk) c.arc(x, z, 3, 0, Math.PI * 2);
+        else { c.moveTo(x, z - 4); c.lineTo(x + 4, z); c.lineTo(x, z + 4); c.lineTo(x - 4, z); c.closePath(); }
+        c.fill(); c.stroke();
+        c.globalAlpha = 1;
+      }
+    } else {
+      for (const a of state.minimap.agents) {
+        if (!a.ally) continue;
+        if (a.isPlayer) continue;
+        const x = mx(a.x), z = mz(a.z);
+        c.globalAlpha = Math.abs(a.y - self.y) > 1.9 ? 0.35 : 1;
+        c.fillStyle = '#7fe0ff'; c.strokeStyle = 'rgba(4, 10, 15, 0.9)'; c.lineWidth = 1;
+        c.beginPath(); c.arc(x, z, 3, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.globalAlpha = 1;
+      }
+      for (const a of state.minimap.agents) {
+        if (a.ally) continue;
+        const x = mx(a.x), z = mz(a.z);
+        c.globalAlpha = Math.abs(a.y - self.y) > 1.9 ? 0.4 : 1;
+        c.fillStyle = '#ff5a4a'; c.strokeStyle = 'rgba(4, 10, 15, 0.9)'; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(x, z - 4); c.lineTo(x + 4, z); c.lineTo(x, z + 4); c.lineTo(x - 4, z); c.closePath(); c.fill(); c.stroke();
+        c.globalAlpha = 1;
+      }
     }
-    for (const a of state.minimap.agents) {
-      if (a.ally) continue;
-      const x = mx(a.x), z = mz(a.z);
-      c.globalAlpha = Math.abs(a.y - self.y) > 1.9 ? 0.4 : 1;
-      c.fillStyle = '#ff5a4a'; c.strokeStyle = 'rgba(4, 10, 15, 0.9)'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x, z - 4); c.lineTo(x + 4, z); c.lineTo(x, z + 4); c.lineTo(x - 4, z); c.closePath(); c.fill(); c.stroke();
-      c.globalAlpha = 1;
-    }
-    if (state.alive) {
+    if ((watchAll && self.show !== false) || (!watchAll && state.alive)) {
       const x = mx(self.x), z = mz(self.z);
       c.save(); c.translate(x, z); c.rotate(-(self.yaw || 0));
       c.fillStyle = 'rgba(255, 255, 255, 0.16)'; c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 16, -Math.PI * 0.78, -Math.PI * 0.22); c.closePath(); c.fill();

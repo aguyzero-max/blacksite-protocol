@@ -38,6 +38,17 @@ const PREP_PLANS = {
   },
 };
 
+// Fixed cameras and one slow aerial orbit used by WATCH MODE (bots only).
+// Coordinates are metres in the same space as mapData.js (LEVEL_Y = [0, 3.6, 7.2]).
+export const WATCH_CAMERAS = [
+  { id: 'orbit', kind: 'orbit', name: 'ANNEX ORBIT', desc: 'Aerial circle around MERIDIAN ANNEX', fov: 55 },
+  { id: 'vault', kind: 'fixed', level: 0, name: 'SITE A · VAULT', desc: 'Ground floor · east wing strongroom', pos: [7.05, 3.05, -3.45], look: [10.4, 0.85, 0.9], fov: 74 },
+  { id: 'lab', kind: 'fixed', level: 1, name: 'SITE B · BIOTECH LAB', desc: 'Level 1 · west wing laboratory', pos: [-6.75, 6.5, 1.3], look: [-9.3, 4.3, 0.3], fov: 74 },
+  { id: 'lobby', kind: 'fixed', level: 0, name: 'ATRIUM · LOBBY', desc: 'Ground floor · central atrium and south entrance', pos: [5.1, 3.05, 13.2], look: [-1.4, 1.0, 5.0], fov: 76 },
+  { id: 'yard', kind: 'fixed', level: 0, name: 'EXTERIOR · STAGING', desc: 'South apron · attacker spawn', pos: [0.0, 4.9, 22.6], look: [0.0, 1.5, 15.6], fov: 60 },
+  { id: 'overwatch', kind: 'fixed', level: 2, name: 'OVERWATCH ROOM', desc: 'Level 2 · command room above the vault', pos: [4.75, 10.25, -11.25], look: [8.4, 7.9, -4.6], fov: 74 },
+];
+
 const CAUSE_NAMES = {
   claymore: 'Sentinel Claymore', tripwire: 'Tripwire Mine', shock_wire: 'Shock Wire',
   volt_battery: 'Voltaic Battery', wasp_dart: 'Wasp Drone', impact: 'Impact Grenade',
@@ -66,6 +77,7 @@ export class Game {
     this.attackPlan = null; this.interact = null; this.hint = '';
     this.difficulty = BOT_DIFFICULTY[this.settings.difficulty] || BOT_DIFFICULTY.veteran;
     this.drone = null; this.freeCam = null;
+    this.watchMode = false; this.watch = null;
     this.debugGod = false; this._extraBotCount = 0;
     this.hurtFlash = 0; this.fortifyHold = 0; this.pickupHold = 0;
     this.spectateTarget = null; this.spectateIndex = 0; this.spectateYaw = 0.5; this._spectateInit = false;
@@ -126,18 +138,34 @@ export class Game {
   siteById(id) { return SITES.find((s) => s.id === id) || SITES[0]; }
 
   // ================================================================ MATCH
-  startMatch({ side, operatorId, loadout, settings } = {}) {
+  startMatch({ side, operatorId, loadout, settings, watch } = {}) {
     if (settings) this.applySettings(settings);
     this._exitDrone(false, true);
     if (this.freeCam) { this.player.setExternalMode('normal'); this.freeCam = null; }
+    this._restoreWatchModels();
     this._disposeBots();
     this.agents = []; this.playerAgent = null; this.bots = [];
+    this.watchMode = !!watch;
+    this.watch = this.watchMode ? { kind: 'cam', povId: null, camIndex: 0 } : null;
     this.playerTeam = side === 'defend' ? 'defend' : 'attack';
     this.playerSpawnIndex = this.playerTeam === 'attack' ? 4 : 2;
     this.wins = { attack: 0, defend: 0 }; this.roundNumber = 0;
     this.killFeed = []; this.events = []; this.roundResult = null; this.matchResult = null;
     this.debugGod = false; this._extraBotCount = 0; this.debugSpawnCount = 0;
     this.time = 0; this.paused = false;
+    if (this.watchMode) {
+      // Bots only: both teams are bot controlled and the camera watches them.
+      this.playerTeam = 'attack'; this.playerOpId = null; this.playerLoadout = null;
+      this._buildAgents();
+      this.player.setExternalMode('inactive'); this.player.setAlive(false); this.player.setInputEnabled(false);
+      this.player.viewRoot.visible = false;
+      this.audio.unlock?.();
+      this.audio.startAmbient?.();
+      this.engine.menuGrain = 0.015;
+      this._beginRound();
+      this.events.push({ type: 'matchStart', watch: true });
+      return;
+    }
     const op = OPERATORS[operatorId] && OPERATORS[operatorId].team === this.playerTeam ? OPERATORS[operatorId] : OPERATORS[this.playerTeam === 'attack' ? 'atlas' : 'snare'];
     this.playerOpId = op.id;
     this.playerLoadout = {
@@ -194,8 +222,8 @@ export class Game {
         });
       }
     };
-    addTeam(this.playerTeam, true);
-    addTeam(this.playerTeam === 'attack' ? 'defend' : 'attack', false);
+    if (this.watchMode) { addTeam('attack', false); addTeam('defend', false); }
+    else { addTeam(this.playerTeam, true); addTeam(this.playerTeam === 'attack' ? 'defend' : 'attack', false); }
     for (const a of this.agents) {
       if (a.isPlayer) continue;
       a.body.pos.copy(a.pos);
@@ -239,10 +267,12 @@ export class Game {
       }
     }
     const pa = this.playerAgent;
-    this.player.resetForRound({
-      x: pa.pos.x, y: pa.pos.y, z: pa.pos.z, yaw: pa.yaw, pitch: 0, stats: pa.stats,
-      boundMode: this.playerTeam === 'attack' ? 'outside' : 'inside',
-    });
+    if (!this.watchMode) {
+      this.player.resetForRound({
+        x: pa.pos.x, y: pa.pos.y, z: pa.pos.z, yaw: pa.yaw, pitch: 0, stats: pa.stats,
+        boundMode: this.playerTeam === 'attack' ? 'outside' : 'inside',
+      });
+    }
     this.player.setInputEnabled(false);
 
     this._assignRoundTasks();
@@ -258,7 +288,7 @@ export class Game {
     // Defuser starts with the player (attackers) or the first attacker bot.
     const du = this._blankDefuser();
     du.state = 'carried'; du.site = this.attackPlan.siteObj;
-    du.carrier = this.playerTeam === 'attack' ? pa : this.agents.find((a) => a.team === 'attack' && !a.isPlayer && a.alive);
+    du.carrier = (this.playerTeam === 'attack' && pa) ? pa : this.agents.find((a) => a.team === 'attack' && !a.isPlayer && a.alive);
     if (du.carrier) du.pos.set(du.carrier.pos.x, du.carrier.pos.y + 1.15, du.carrier.pos.z);
     this.defuser = du;
     this._hideDefuserVisual();
@@ -267,9 +297,15 @@ export class Game {
     this.paused = false; this.roundResult = null;
     this.engine.setScreenFX({ damage: 0, blind: 0, lowHealth: 0, desat: 0, chroma: 0 });
     this.engine.menuGrain = 0.015;
-    this.player.setExternalMode('normal'); this.player.setAlive(true); this.player.setInputEnabled(true); this.player.clearInputs();
+    if (this.watchMode) {
+      this.player.setExternalMode('inactive'); this.player.setAlive(false); this.player.setInputEnabled(false); this.player.clearInputs();
+      const wa = this.watch.kind === 'pov' ? this.agents.find((a) => a.id === this.watch.povId) : null;
+      if (wa?.model) wa.model.visible = false;
+    } else {
+      this.player.setExternalMode('normal'); this.player.setAlive(true); this.player.setInputEnabled(true); this.player.clearInputs();
+    }
     this.audio.play('round_start', { volume: 0.65 });
-    this.events.push({ type: 'roundStart', round: this.roundNumber, timer: this.timer, playerTeam: this.playerTeam, attackSite: this.attackPlan.site, siteName: this.attackPlan.siteObj.name });
+    this.events.push({ type: 'roundStart', watch: this.watchMode, round: this.roundNumber, timer: this.timer, playerTeam: this.playerTeam, attackSite: this.attackPlan.site, siteName: this.attackPlan.siteObj.name });
   }
 
   _startActionPhase() {
@@ -277,8 +313,8 @@ export class Game {
     this.phase = 'action'; this.phaseTime = 0; this.timer = ROUND_CONFIG.action; this.phaseMax = ROUND_CONFIG.action;
     if (this.playerAgent?.alive) this.player.boundMode = null;
     this.audio.play('round_start', { volume: 0.65, rate: 0.9 });
-    this.events.push({ type: 'actionStart', timer: this.timer, playerTeam: this.playerTeam, attackSite: this.attackPlan.site });
-    this.notify(this.playerTeam === 'attack' ? `ACTION PHASE — BREACH SITE ${this.attackPlan.site}` : 'ACTION PHASE — DEFEND THE SITES', 'info');
+    this.events.push({ type: 'actionStart', watch: this.watchMode, timer: this.timer, playerTeam: this.playerTeam, attackSite: this.attackPlan.site });
+    this.notify(this.watchMode ? `ACTION PHASE — ATTACKERS PUSH SITE ${this.attackPlan.site}` : (this.playerTeam === 'attack' ? `ACTION PHASE — BREACH SITE ${this.attackPlan.site}` : 'ACTION PHASE — DEFEND THE SITES'), 'info');
   }
 
   _endRound(winner, reason) {
@@ -289,12 +325,12 @@ export class Game {
     this.phase = 'roundOver'; this.phaseTime = 0; this.roundEndTimer = ROUND_CONFIG.roundEnd;
     this.wins[winner] = Math.min(ROUND_CONFIG.winRounds, (this.wins[winner] || 0) + 1);
     this.roundResult = {
-      winner, reason, round: this.roundNumber, wins: { ...this.wins }, playerWon: winner === this.playerTeam,
+      winner, reason, round: this.roundNumber, wins: { ...this.wins }, playerWon: winner === this.playerTeam, watch: this.watchMode,
       matchOver: this.wins[winner] >= ROUND_CONFIG.winRounds, site: this.defuser.site?.id || this.attackPlan?.site || null,
     };
     this.interact = null; this.hint = ''; this._suppressWinCheck = false;
     this.player.setInputEnabled(false); this.player.clearInputs();
-    if (this.playerAgent.alive) { this.player.setExternalMode('normal'); this.player._applyCamera(0); this.player.camera.fov = this.player.baseFov; this.player.camera.updateProjectionMatrix(); }
+    if (!this.watchMode && this.playerAgent?.alive) { this.player.setExternalMode('normal'); this.player._applyCamera(0); this.player.camera.fov = this.player.baseFov; this.player.camera.updateProjectionMatrix(); }
     this.engine.setScreenFX({ damage: 0, blind: 0, lowHealth: 0, desat: 0, chroma: 0 });
     this.audio.play(this.roundResult.playerWon ? 'round_win' : 'round_lose', { volume: 0.8 });
     this.events.push({ type: 'roundEnd', ...this.roundResult });
@@ -307,10 +343,10 @@ export class Game {
   }
 
   _endMatch(winner) {
-    this.phase = 'matchOver'; this.matchResult = { winner, wins: { ...this.wins }, playerWon: winner === this.playerTeam };
+    this.phase = 'matchOver'; this.matchResult = { winner, wins: { ...this.wins }, playerWon: winner === this.playerTeam, watch: this.watchMode };
     this.interact = null; this.hint = '';
     this.player.setInputEnabled(false); this.player.clearInputs();
-    this.engine.setScreenFX({ damage: 0, blind: 0, lowHealth: 0, desat: 0.35, chroma: 0 });
+    this.engine.setScreenFX({ damage: 0, blind: 0, lowHealth: 0, desat: this.watchMode ? 0 : 0.35, chroma: 0 });
     this.audio.play(winner === this.playerTeam ? 'round_win' : 'round_lose', { volume: 0.9 });
     this.events.push({ type: 'matchEnd', ...this.matchResult });
   }
@@ -318,6 +354,8 @@ export class Game {
   endMatchToMenu() {
     this._exitDrone(false, true);
     if (this.freeCam) { this.player.setExternalMode('normal'); this.freeCam = null; }
+    this._restoreWatchModels();
+    this.watchMode = false; this.watch = null;
     this._disposeBots();
     this.agents = []; this.playerAgent = null; this.bots = [];
     this.gadgets.resetRound([]);
@@ -334,6 +372,7 @@ export class Game {
   setPaused(v) {
     if (this.phase === 'menu' || this.phase === 'matchOver') { this.paused = false; return; }
     this.paused = !!v;
+    if (this.watchMode) { this.player.setInputEnabled(false); this.player.clearInputs(); return; }
     if (this.paused) { this.player.setInputEnabled(false); this.player.clearInputs(); }
     else if (this.phase === 'prep' || this.phase === 'action' || this.phase === 'planted') this.player.setInputEnabled(true);
   }
@@ -467,6 +506,7 @@ export class Game {
     if (this.phase === 'roundOver') {
       this.phaseTime += dt; this.roundEndTimer -= dt;
       for (const c of this.bots) c.update(dt);
+      if (this.watchMode) this._updateWatchCamera(dt);
       this.player.endFrameEdges();
       if (this.roundEndTimer <= 0) this._finishRoundOver();
       return;
@@ -477,17 +517,21 @@ export class Game {
   _step(dt) {
     this.time += dt; this.phaseTime += dt;
     const p = this.player, pa = this.playerAgent;
-    if (!pa) return;
+    if (!this.watchMode && !pa) return;
     this.timer -= dt;
-    if (pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
 
-    this._updatePlayerCamera(dt);
-    if (pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
-    p.slowed = this.time < (pa.slowUntil || 0);
+    if (this.watchMode) {
+      this._updateWatchCamera(dt);
+    } else {
+      if (pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
+      this._updatePlayerCamera(dt);
+      if (pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
+      p.slowed = this.time < (pa.slowUntil || 0);
+    }
 
     for (const c of this.bots) c.update(dt);
     this.gadgets.update(dt);
-    this._updatePlayerInteract(dt);
+    if (!this.watchMode) this._updatePlayerInteract(dt);
     this._updateDefuserState(dt);
     this._updateDefuserVisual(dt);
 
@@ -501,12 +545,13 @@ export class Game {
     }
 
     this._updateScreenFX(dt);
-    if (pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
+    if (!this.watchMode && pa.alive && p.inputMode === 'normal') pa.pos.copy(p.body.pos);
     p.endFrameEdges();
   }
 
   _updateScreenFX(dt) {
-    const pa = this.playerAgent; if (!pa) return;
+    const pa = this.playerAgent;
+    if (this.watchMode || !pa) { this.engine.setScreenFX({ damage: 0, blind: 0, lowHealth: 0, desat: 0, chroma: 0 }); return; }
     const blindRem = Math.max(0, (pa.blindUntil || 0) - this.time);
     const blind = blindRem > 0 ? clamp(0.25 + blindRem / 0.9, 0, 1) : 0;
     this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.9);
@@ -544,15 +589,180 @@ export class Game {
     if (p.inputEnabled && !this.paused) p.update(dt);
   }
 
+  // ------------------------------------------------------------- watch mode
+  // Bots-only demonstration. No player agent exists: the camera either rides
+  // a living bot in first person (bot POV) or sits on a map camera.
+  _restoreWatchModels() {
+    for (const a of this.agents) if (a.model) a.model.visible = true;
+  }
+
+  _watchViews() {
+    const out = [];
+    for (const a of this.agents) if (a.alive) out.push({ kind: 'pov', id: a.id });
+    WATCH_CAMERAS.forEach((_, i) => out.push({ kind: 'cam', index: i }));
+    return out;
+  }
+
+  _watchKey(v) { return v.kind === 'pov' ? `pov:${v.id}` : `cam:${v.index}`; }
+
+  _watchCurrent() {
+    const w = this.watch; if (!w) return null;
+    if (w.kind === 'pov') {
+      const agent = this.agents.find((o) => o.id === w.povId && o.alive);
+      if (agent) return { kind: 'pov', agent };
+    }
+    const n = WATCH_CAMERAS.length;
+    const index = (((w.camIndex || 0) % n) + n) % n;
+    return { kind: 'cam', cam: WATCH_CAMERAS[index], index };
+  }
+
+  getWatchInfo() {
+    if (!this.watchMode || !this.watch) return null;
+    const cur = this._watchCurrent(); if (!cur) return null;
+    const views = this._watchViews();
+    const key = cur.kind === 'pov' ? `pov:${cur.agent.id}` : `cam:${cur.index}`;
+    const idx = Math.max(0, views.findIndex((v) => this._watchKey(v) === key));
+    if (cur.kind === 'pov') {
+      const a = cur.agent;
+      const teamName = a.team === 'attack' ? 'ATTACK' : 'DEFEND';
+      const weapon = a.bot?.weaponDef?.name || '';
+      const site = this.attackPlan?.site || 'A';
+      const job = a.team === 'defend' ? `HOLDING SITE ${a._holdSite || 'A'}` : (this.defuser.carrier === a ? `CARRYING DEFUSER · TARGET SITE ${site}` : `TARGET SITE ${site}`);
+      return {
+        kind: 'pov', kindLabel: 'BOT POV', title: `${a.op.name} · ${teamName}`,
+        sub: `${a.name} · ${Math.max(0, Math.ceil(a.health))} HP · ${weapon} · ${job}`,
+        index: idx, total: views.length, agent: a,
+      };
+    }
+    return {
+      kind: 'cam', kindLabel: cur.cam.kind === 'orbit' ? 'AERIAL CAMERA' : 'MAP CAMERA',
+      title: cur.cam.name, sub: cur.cam.desc || '', index: idx, total: views.length, cam: cur.cam,
+    };
+  }
+
+  _watchSetView(v) {
+    const w = this.watch; if (!w || !v) return;
+    if (w.kind === 'pov') {
+      const prev = this.agents.find((o) => o.id === w.povId);
+      if (prev?.model) prev.model.visible = true;
+    }
+    if (v.kind === 'pov') {
+      const a = this.agents.find((o) => o.id === v.id && o.alive);
+      if (a) {
+        w.kind = 'pov'; w.povId = a.id;
+        if (a.model) a.model.visible = false;
+        return;
+      }
+      v = { kind: 'cam', index: w.camIndex || 0 };
+    }
+    const n = WATCH_CAMERAS.length;
+    w.kind = 'cam'; w.povId = null;
+    w.camIndex = (((v.index % n) + n) % n);
+  }
+
+  watchNext(dir = 1) {
+    if (!this.watchMode || !this.watch || this.phase === 'menu') return;
+    dir = dir < 0 ? -1 : 1;
+    const cur = this._watchCurrent(), views = this._watchViews();
+    if (!cur || !views.length) return;
+    const key = cur.kind === 'pov' ? `pov:${cur.agent.id}` : `cam:${cur.index}`;
+    let idx = views.findIndex((v) => this._watchKey(v) === key);
+    if (idx < 0) idx = dir > 0 ? -1 : 0;
+    this._watchSetView(views[(((idx + dir) % views.length) + views.length) % views.length]);
+    this.audio.play('ui_click', { volume: 0.35 });
+  }
+
+  watchBot(dir = 1) {
+    if (!this.watchMode || !this.watch || this.phase === 'menu') return;
+    dir = dir < 0 ? -1 : 1;
+    const alive = this.agents.filter((o) => o.alive); if (!alive.length) return;
+    const cur = this._watchCurrent();
+    let idx = cur?.kind === 'pov' ? alive.findIndex((o) => o.id === cur.agent.id) : -1;
+    if (idx < 0) idx = dir > 0 ? -1 : 0;
+    const pick = alive[(((idx + dir) % alive.length) + alive.length) % alive.length];
+    this._watchSetView({ kind: 'pov', id: pick.id });
+    this.audio.play('ui_click', { volume: 0.35 });
+  }
+
+  watchCam(dir = 1) {
+    if (!this.watchMode || !this.watch || this.phase === 'menu') return;
+    dir = dir < 0 ? -1 : 1;
+    const cur = this._watchCurrent();
+    const base = cur?.kind === 'cam' ? cur.index : (this.watch.camIndex || 0);
+    this._watchSetView({ kind: 'cam', index: base + dir });
+    this.audio.play('ui_click', { volume: 0.35 });
+  }
+
+  _watchAutoSwitch() {
+    const w = this.watch; if (!w) return;
+    const agents = this.agents;
+    const ci = agents.findIndex((o) => o.id === w.povId);
+    const prev = ci >= 0 ? agents[ci] : null;
+    if (prev?.model) prev.model.visible = true;
+    // A watched bot died: jump to the next living bot, otherwise a site camera.
+    for (let k = 1; k <= agents.length; k++) {
+      const a = agents[(((ci + k) % agents.length) + agents.length) % agents.length];
+      if (a && a.alive) { this._watchSetView({ kind: 'pov', id: a.id }); return; }
+    }
+    const siteCam = this.attackPlan?.site === 'B' ? 'lab' : 'vault';
+    const idx = WATCH_CAMERAS.findIndex((c) => c.id === siteCam);
+    this._watchSetView({ kind: 'cam', index: idx >= 0 ? idx : 0 });
+  }
+
+  _watchSetFov(fov) {
+    const cam = this.camera;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  }
+
+  /** Yaw of the current view (used by the HUD compass). */
+  getViewYaw() {
+    if (!this.watchMode) return this.player.lookYaw;
+    const w = this.watch;
+    if (w?.kind === 'pov') { const a = this.agents.find((o) => o.id === w.povId); if (a) return a.yaw; }
+    const d = _tV.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    return Math.atan2(-d.x, -d.z);
+  }
+
+  _updateWatchCamera(dt) {
+    const w = this.watch; if (!w) return;
+    const cam = this.camera;
+    if (w.kind === 'pov') {
+      const a = this.agents.find((o) => o.id === w.povId);
+      if (!a || !a.alive) this._watchAutoSwitch();
+      else {
+        if (a.model && a.model.visible) a.model.visible = false;
+        cam.position.set(a.pos.x, a.pos.y + 1.52, a.pos.z);
+        cam.rotation.set(clamp(a.pitch || 0, -1.3, 1.3), a.yaw || 0, 0, 'YXZ');
+        this._watchSetFov(this.player.baseFov || 78);
+        cam.updateMatrixWorld(true);
+        return;
+      }
+    }
+    const n = WATCH_CAMERAS.length;
+    const c = WATCH_CAMERAS[(((w.camIndex || 0) % n) + n) % n];
+    if (c.kind === 'orbit') {
+      const ang = this.time * 0.05 + 0.6, r = 31.5;
+      cam.position.set(Math.sin(ang) * r, 11.2 + Math.sin(ang * 0.63) * 2.2, Math.cos(ang) * r);
+      cam.lookAt(this._menuLook);
+      this._watchSetFov(c.fov || 55);
+    } else {
+      cam.position.set(c.pos[0], c.pos[1], c.pos[2]);
+      cam.lookAt(c.look[0], c.look[1], c.look[2]);
+      this._watchSetFov(c.fov || 72);
+    }
+    cam.updateMatrixWorld(true);
+  }
+
   // ------------------------------------------------------------- drones
   toggleDrone() {
+    if (this.watchMode) return;
     if (this.drone) { this._exitDrone(); return; }
     if (this.playerAgent?.alive) this.enterDrone('recon');
   }
 
   enterDrone(kind = 'recon') {
     const p = this.player, pa = this.playerAgent;
-    if (!pa || !pa.alive || this.drone) return false;
+    if (this.watchMode || !pa || !pa.alive || this.drone) return false;
     if (this.phase === 'roundOver' || this.phase === 'matchOver' || this.phase === 'menu' || this.paused) return false;
     if (this.freeCam) { this.freeCam = null; }
     const fx = -Math.sin(p.lookYaw), fz = -Math.cos(p.lookYaw);
@@ -685,7 +895,7 @@ export class Game {
 
   // ------------------------------------------------------------- free cam
   toggleFreeCam() {
-    if (this.phase === 'menu' || this.phase === 'matchOver') return;
+    if (this.watchMode || this.phase === 'menu' || this.phase === 'matchOver') return;
     const p = this.player;
     if (this.freeCam) {
       this.freeCam = null;
@@ -1347,7 +1557,50 @@ export class Game {
     };
   }
 
+  /** HUD state for WATCH MODE: both teams visible, no player vitals or weapon. */
+  _getWatchHudState() {
+    const info = this.getWatchInfo();
+    const du = this.defuser; const siteObj = this.attackPlan?.siteObj; const site = this.attackPlan?.site || 'A';
+    const watched = info?.kind === 'pov' ? info.agent : null;
+    const cam = watched ? null : WATCH_CAMERAS[(((this.watch.camIndex || 0) % WATCH_CAMERAS.length) + WATCH_CAMERAS.length) % WATCH_CAMERAS.length];
+    const camPos = this.camera.position;
+    const self = watched
+      ? { x: watched.pos.x, z: watched.pos.z, y: watched.pos.y, yaw: watched.yaw, show: true }
+      : { x: camPos.x, z: camPos.z, y: cam?.kind === 'orbit' ? 11 : LEVEL_Y[cam?.level ?? 0], yaw: this.getViewYaw(), show: false };
+    const mapAgents = [];
+    for (const o of this.agents) {
+      if (!o.alive) continue;
+      mapAgents.push({ id: o.id, x: o.pos.x, y: o.pos.y, z: o.pos.z, team: o.team, isPlayer: false, op: o.op.id, name: o.name, ally: watched ? o.team === watched.team : false });
+    }
+    const revealDef = du.state !== 'none' && du.state !== 'defused';
+    return {
+      watch: info, phase: this.phase, timer: Math.max(0, this.timer), phaseMax: this.phaseMax, round: this.roundNumber,
+      wins: { ...this.wins }, winsNeeded: ROUND_CONFIG.winRounds, roundEndTimer: this.roundEndTimer,
+      playerTeam: null, team: watched ? watched.team : 'attack', health: 1, maxHealth: 1, alive: true,
+      name: '', opId: '', opName: watched ? watched.op.name : '', fortify: 0, isCarrier: false,
+      weapon: null, gadgets: [], gadget: null, activeGadgetIndex: 0, weaponSlots: [],
+      aliveCounts: { attack: this.aliveCount('attack'), defend: this.aliveCount('defend') },
+      spreadDeg: 0, adsT: 0, sprinting: false, crouched: false, fov: this.camera.fov,
+      killFeed: this.killFeed.filter((k) => this.time - k.time < 7).slice(-5),
+      interact: null, hint: '', layoutHint: '',
+      defuser: {
+        state: du.state, carrierName: du.carrier?.name || null, carrierIsPlayer: false, site: du.site?.id || null,
+        plantSite: du.site?.id || null, timer: du.state === 'planted' ? Math.max(0, this.timer) : 0,
+        plantProgress: clamp(du.plantProgress / ROUND_CONFIG.plant, 0, 1), defuseProgress: clamp(du.defuseProgress / ROUND_CONFIG.defuse, 0, 1),
+        reveal: revealDef, x: du.pos.x, y: du.pos.y, z: du.pos.z,
+      },
+      drone: null, spectating: null, god: false, freeCam: false, paused: this.paused,
+      attackSite: site, siteName: siteObj?.name || '', sites: SITES, difficulty: this.difficulty, damageFlash: 0,
+      minimap: {
+        self, agents: mapAgents, markers: this.gadgets.getMarkers(null),
+        defuser: { show: revealDef, x: du.pos.x, z: du.pos.z, y: du.pos.y, state: du.state },
+      },
+      scoreboard: this.getScoreboard(),
+    };
+  }
+
   getHudState() {
+    if (this.watchMode) return this._getWatchHudState();
     const p = this.player, a = this.playerAgent;
     if (!a) return null;
     const w = p.currentWeapon();
@@ -1429,6 +1682,7 @@ export class Game {
   toggleDebugGod() { this.setDebugGod(!this.debugGod); }
 
   debugSpawnBot() {
+    if (this.watchMode) return null;
     if (!this.playerAgent || !['prep', 'action', 'planted'].includes(this.phase)) { this.notify('START A MATCH FIRST', 'warn'); return null; }
     if ((this._extraBotCount || 0) >= 5) { this.notify('DEBUG BOT LIMIT REACHED (5)', 'warn'); return null; }
     this._extraBotCount = (this._extraBotCount || 0) + 1;

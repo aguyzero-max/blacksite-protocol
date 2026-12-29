@@ -1,6 +1,6 @@
 # BLACKSITE PROTOCOL
 
-A browser-based tactical 5v5 first-person shooter inspired by Rainbow Six Siege and CS:GO, built with Three.js, a custom kinematic physics layer, procedural audio and procedurally generated assets. Solo play against bots on one three-floor destructible map.
+A browser-based tactical 5v5 first-person shooter inspired by Rainbow Six Siege and CS:GO, built with Three.js, a custom kinematic physics layer, procedural audio and procedurally generated assets. Solo play against bots on one three-floor destructible map — or open **Watch Demo** to let ten bots play each other while you switch between bot POVs and cameras around the map.
 
 Everything runs in the browser: no backend, no accounts, no external asset downloads required.
 
@@ -53,6 +53,17 @@ Press **Esc** at any time to release the mouse and pause. From the pause menu yo
 
 **Winning a round:** attackers win by detonation or eliminating all defenders; defenders win by defusing, eliminating all attackers, or running out the action timer before a plant. If the defuser carrier dies, the defuser drops and any attacker can pick it up with **F**.
 
+### Watch mode (demo)
+
+Choose **WATCH DEMO** on the main menu (step 02). Ten bots play a full first-to-4 match with no player: five attackers and five defenders. The demo starts at once — no mouse capture, no READY overlay.
+
+- **Views:** every living bot in first-person POV (you see what that bot sees) plus six map cameras: an aerial orbit of the annex, Site A Vault, Site B Biotech Lab, the atrium lobby, the exterior staging area and the level 2 Overwatch room.
+- **Switch views:** **Space** or **left click** = next view (cycles all bot POVs, then all map cameras); **right click** or **←** = previous view; **B** = next bot POV; **C** = next map camera. The bar at the bottom of the screen has the same buttons and names the current camera and bot.
+- **If the bot you watch dies,** the view moves to the next living bot. If no bot is alive, it moves to the camera of the current bomb site.
+- **HUD:** score, timer, alive counts, kill feed, banner, compass and the minimap stay visible. The minimap shows all living bots (amber = attackers, cyan = defenders) and all gadgets. **Tab** (hold) opens the scoreboard.
+- **Pause / leave:** **Esc** pauses the demo (Settings, Field Manual, Resume or End Demo). **END DEMO** on the watch bar returns to the main menu. At match end you can pick **WATCH AGAIN** or **MAIN MENU**.
+- **Difficulty:** the demo uses the bot difficulty selected in Settings (or on the Deployment screen).
+
 ### Controls
 
 | Input | Action |
@@ -74,6 +85,8 @@ Press **Esc** at any time to release the mouse and pause. From the pause menu yo
 | **Tab** (hold) | Scoreboard |
 | **Esc** | Pause and release the mouse |
 | **F2 / F3 / F4** | Debug (only when debug tools are enabled in Settings): god mode / free camera / spawn bot |
+
+**Watch mode:** **Space** or **left click** next view · **right click** or **←** previous view · **B** next bot POV · **C** next map camera · **Tab** scoreboard · **Esc** pause / end demo. No mouse capture is used.
 
 ---
 
@@ -130,7 +143,7 @@ All map geometry is data in `src/data/mapData.js`, built procedurally by `src/ga
 
 - **HUD:** health, armor/shield status, operator & role, weapon name / ammo / reserve / reload bar / slots, active gadget with count and description, round timer and phase, team scores with round pips, alive counts, kill feed, minimap with compass and floor label, dynamic crosshair with hit markers (head / kill / shield), interaction prompt with progress bar, kill banner, toasts, death/spectate panel, drone overlay.
 - **Scoreboard:** hold **Tab** for both teams sorted by score (K / D / plants / defuses / score).
-- **Menus:** Main → Operator select → Deployment map; pause overlay doubles as the READY-to-capture-mouse screen.
+- **Menus:** Main menu (Deploy, Watch Demo, Field Manual, Settings) → Operator select → Deployment map; pause overlay doubles as the READY-to-capture-mouse screen. In Watch Demo the pause overlay offers Resume or End Demo, and the match-end card offers Watch Again or Main Menu.
 - **Settings** (saved in browser `localStorage`): mouse sensitivity, FOV, master volume, SFX volume, graphics quality (Low / Medium / High), bot difficulty (Recruit / Veteran / Elite), debug tools toggle.
 - **Field Manual:** in-game controls and round guide.
 

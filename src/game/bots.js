@@ -183,7 +183,8 @@ export class BotController {
     this.world = game.world;
     this.audio = game.audio;
     this.effects = game.effects;
-    this.model = buildOperatorModel(agent, agent.team === game.playerAgent.team && !agent.isPlayer);
+    // Name tags stay hidden in watch mode (no player side; avoids a tag in POV).
+    this.model = buildOperatorModel(agent, !game.watchMode && agent.team === game.playerAgent?.team && !agent.isPlayer);
     agent.model = this.model; agent.bot = this;
     this.combatGadgetTimer = 1.4 + Math.random() * 2.2;
     this.parts = this.model.userData.parts;
